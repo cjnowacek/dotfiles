@@ -597,6 +597,42 @@ setup_obsidian() {
   log "Obsidian plugins will need to be installed from community browser on first launch"
 }
 
+# Flatpak apps, installed per user (no sudo, survives a reinstall of flatpak
+# itself). The backends install flatpak with the desktop apps; a machine
+# without it (WSL, headless) is skipped. Flathub supplies the shared runtimes
+# (org.freedesktop.Platform), the ArtCraft OCI remote the launcher:
+# getartcraft.com/linux. Add an app as "<remote> <app id>" in FLATPAK_APPS.
+FLATPAK_APPS=(
+  # ArtCraft launcher: installs and updates the Craft apps (pdfcraft,
+  # photocraft, ...), themselves Flatpaks from the same remote (2026-11-10).
+  "artcraft-oci ai.storyteller.artcraft-launcher"
+)
+
+setup_flatpak() {
+  log_step "Setting up Flatpak apps"
+
+  if [[ "$IS_WSL" == true ]] || ! command -v flatpak &>/dev/null; then
+    log "flatpak not installed; skipping (the package backend installs it with the desktop apps)"
+    return
+  fi
+
+  flatpak remote-add --user --if-not-exists flathub \
+    https://dl.flathub.org/repo/flathub.flatpakrepo
+  flatpak remote-add --user --if-not-exists artcraft-oci \
+    https://getartcraft.com/artcraft-oci.flatpakrepo
+
+  local entry remote app
+  for entry in "${FLATPAK_APPS[@]}"; do
+    remote=${entry%% *}
+    app=${entry#* }
+    if flatpak install --user --noninteractive --or-update "$remote" "$app"; then
+      log "Flatpak installed: $app"
+    else
+      log_error "Flatpak install failed: $app (from $remote); rerun: flatpak install --user $remote $app"
+    fi
+  done
+}
+
 # Install Node.js (for markdown-preview)
 install_nodejs() {
   log_step "Installing Node.js"
@@ -1212,6 +1248,26 @@ doctor() {
     ok=false
   fi
 
+  # Flatpak apps from FLATPAK_APPS, only where flatpak exists (WSL and
+  # headless hosts have none and are not expected to).
+  if [[ "${XDG_CURRENT_DESKTOP:-}" != "" || -n "$(command -v Hyprland)" ]] && ! grep -qi microsoft /proc/version 2>/dev/null; then
+    if ! command -v flatpak &>/dev/null; then
+      log "MISSING TOOL: flatpak (run: ./bootstrap.sh, or install it and rerun for the apps)"
+      ok=false
+    else
+      local entry fp_missing=()
+      for entry in "${FLATPAK_APPS[@]}"; do
+        flatpak info --user "${entry#* }" &>/dev/null || fp_missing+=("${entry#* }")
+      done
+      if ((${#fp_missing[@]})); then
+        log "MISSING FLATPAKS: ${fp_missing[*]} (run: ./bootstrap.sh)"
+        ok=false
+      else
+        log "Flatpak apps present"
+      fi
+    fi
+  fi
+
   log_step "Doctor: system"
   if [[ -f /var/lib/pacman/db.lck ]] && ! pgrep -x pacman >/dev/null; then
     log "STALE pacman lock: sudo rm /var/lib/pacman/db.lck"
@@ -1311,6 +1367,7 @@ main() {
   setup_subagent_kit
   setup_gnome
   setup_obsidian
+  setup_flatpak
   setup_python
   setup_ssh_agent
   setup_rclone_dropbox

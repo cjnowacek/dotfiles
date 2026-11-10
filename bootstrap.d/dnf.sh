@@ -56,6 +56,9 @@ pkg_install_base() {
   # base on Fedora). Only inside a desktop session: it brings the KDE
   # frameworks with it.
   [[ "$IS_WSL" != true && -n "${XDG_CURRENT_DESKTOP:-}" ]] && pkgs+=(dolphin)
+  # flatpak: setup_flatpak (bootstrap.sh) installs the ArtCraft launcher into
+  # it. Base on Fedora and EL; GNOME spins usually ship it already.
+  [[ "$IS_WSL" != true && -n "${XDG_CURRENT_DESKTOP:-}" ]] && pkgs+=(flatpak)
   sudo dnf install -y --setopt=strict=0 "${pkgs[@]}"
 }
 

@@ -44,9 +44,11 @@ pkg_install_base() {
       ttf-jetbrains-mono-nerd geoclue
 
     # Desktop apps that no config references but every graphical machine
-    # should have. xournalpp: sign, fill in and mark up PDFs.
+    # should have. xournalpp: sign, fill in and mark up PDFs. flatpak: the
+    # runtime setup_flatpak (bootstrap.sh) installs the ArtCraft launcher
+    # into; the launcher then installs the Craft apps as Flatpaks too.
     log "Installing desktop apps"
-    sudo pacman -S --needed --noconfirm xournalpp
+    sudo pacman -S --needed --noconfirm xournalpp flatpak
   fi
 
   # Install yay AUR helper

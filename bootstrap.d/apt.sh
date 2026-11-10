@@ -19,7 +19,8 @@ pkg_install_base() {
     # mark up PDFs. Only with a desktop: apt also runs on headless servers,
     # where these would drag in all of Qt and GTK.
     if [[ -n "${XDG_CURRENT_DESKTOP:-}" ]] || command -v Hyprland &>/dev/null; then
-      pkgs+=(dolphin xournalpp)
+      # flatpak: setup_flatpak (bootstrap.sh) installs the ArtCraft launcher into it.
+      pkgs+=(dolphin xournalpp flatpak)
     fi
   fi
   sudo apt-get install -y "${pkgs[@]}"

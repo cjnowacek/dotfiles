@@ -318,6 +318,15 @@ old Mesa), and Maya targets GNOME anyway, so the VM keeps GNOME and gets
   from EPEL, then rerun `gnome/apply.sh`).
 - `install_nerd_font` (bootstrap.sh) downloads the Nerd Font release into
   `~/.local/share/fonts` when no package provided it (EPEL has none).
+- `setup_flatpak` (bootstrap.sh) installs the apps in `FLATPAK_APPS` per
+  user (`--user`, no sudo) from the Flathub remote plus the ArtCraft OCI
+  remote (`getartcraft.com/artcraft-oci.flatpakrepo`, the official Linux
+  route from getartcraft.com/linux; nothing of theirs is on Flathub). The
+  pacman, dnf and apt backends install `flatpak` itself with the desktop
+  apps; without it (WSL, headless) the step is skipped and doctor stays
+  quiet. Currently the ArtCraft launcher (`ai.storyteller.artcraft-launcher`),
+  which installs the Craft apps as Flatpaks from the same remote. Doctor
+  reports any entry `flatpak info --user` cannot find.
 - **VTE gotchas:** GNOME Terminal must use the `... Nerd Font Mono` variant
   (the non-Mono one renders icons two cells wide); and `gnome-terminal-server`
   caches fontconfig at start, so a font installed while a terminal is open
