@@ -89,10 +89,17 @@
     },
 
     "memory": {
-        "format": "\udb80\udf5b  {percentage}%",
+        // RAM and swap side by side: earlyoom starts killing (Chromium
+        // helpers first, e.g. steamwebhelper) once BOTH are under 10% free,
+        // so "critical" at 90% used is the bar turning red just before that.
+        "format": "\udb80\udf5b  {percentage}%  swap {swapPercentage}%",
+        "states": {
+            "warning": 80,
+            "critical": 90
+        },
         "interval": 2,
         "on-click": "kitty -e btop",
-        "tooltip-format": "{used:0.1f}G / {total:0.1f}G"
+        "tooltip-format": "RAM   {used:0.1f}G / {total:0.1f}G  ({avail:0.1f}G available)\nSwap  {swapUsed:0.1f}G / {swapTotal:0.1f}G"
     },
 
     "custom/dropbox": {

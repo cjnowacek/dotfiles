@@ -135,6 +135,15 @@ tooltip label {
     color: #e47da8;
 }
 
+#memory.warning {
+    color: #da702c;
+}
+
+#memory.critical {
+    color: #e8705f;
+    font-weight: bold;
+}
+
 #tray > .passive {
     -gtk-icon-effect: dim;
 }
