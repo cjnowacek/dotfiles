@@ -34,6 +34,29 @@ hl.env("STEAM_FORCE_DESKTOPUI_SCALING", tostring(SCALE))
 -- link training, then reloads. Details in the script header.
 hl.bind(ctx.mainMod .. " + SHIFT + M", hl.dsp.exec_cmd(ctx.scripts .. "/dp-relink.sh"))
 
+-- Webcam picture-in-picture: mpv on the camera instead of leaving OBS open as
+-- a viewfinder. SUPER+SHIFT+C toggles it. mpv's own --ontop/--geometry do
+-- nothing on Wayland, so placement lives here: floating, pinned (follows every
+-- workspace of its monitor), bottom-right of HDMI-A-1, a quarter of its width,
+-- and never taking focus when it appears.
+hl.bind(ctx.mainMod .. " + SHIFT + C", hl.dsp.exec_cmd(ctx.scripts .. "/webcam-pip.sh"))
+hl.window_rule({
+    name     = "webcam-pip",
+    match    = { class = "^(webcam-pip)$" },
+    float    = true,
+    pin      = true,
+    monitor  = "HDMI-A-1",
+    size     = "640 360",
+    -- Literal 650/370 = size + 10 px margin. `window_w`/`window_h` here are
+    -- the size mpv asked for (960x540), not the `size` above, so using them
+    -- lands the window 320x180 short of the corner.
+    move     = "monitor_w-650 monitor_h-370",
+    border_size      = 0,
+    no_initial_focus = true,
+    -- SUPER+right-drag resizes it; this keeps the drag at 16:9.
+    keep_aspect_ratio = true,
+})
+
 for i = 1, 10 do
     hl.workspace_rule({ workspace = tostring(i), monitor = (i <= 2) and "DP-1" or "HDMI-A-1" })
 end
