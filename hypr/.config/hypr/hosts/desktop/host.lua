@@ -59,6 +59,10 @@ hl.window_rule({
     no_initial_focus = true,
     -- SUPER+right-drag resizes it; this keeps the drag at 16:9.
     keep_aspect_ratio = true,
+    -- When tiled (SUPER+Space) a tile is whatever shape the layout gives it
+    -- and mpv fills the rest with black bars. Pseudo-tiling keeps the window
+    -- itself 16:9 inside the tile instead.
+    pseudo = true,
 })
 
 for i = 1, 10 do
