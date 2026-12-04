@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# dbx-checkout: check a Dropbox project folder out to local disk, work on it, check it back in.
+# A poor man's Perforce for 2-dev. The Dropbox tree is the depot; the lock is a marker file in the
+# project folder, visible from every machine; nothing is ever deleted from Dropbox without staging.
+#
+#   dbx-checkout out  <dropbox path> [--to DIR] [--force]      download, lock
+#   dbx-checkout in   <name> [--sync] [--keep-caches] [-y]     upload changes, verify, unlock
+#   dbx-checkout diff <name> [--keep-caches]                   what `in` would upload (and delete, with --sync)
+#   dbx-checkout status                                        local checkouts + every lock marker in 2-dev
+#   dbx-checkout release <name> [--rm]                         unlock WITHOUT uploading (discard local work)
+#
+# Paths are relative to the Dropbox root ("2-dev/3d/blender-shore-house"). Local copies land in
+# ~/dev/checkouts/<name>. State: ~/.local/state/dbx-checkout/. Log: there and 99-system/_dbx-checkout-log.txt.
+set -euo pipefail
+REMOTE=dropbox
+ROOT_LOCAL="${DBX_CHECKOUT_DIR:-$HOME/dev/checkouts}"
+STATE="$HOME/.local/state/dbx-checkout"; mkdir -p "$STATE"
+HOSTN="${HOSTNAME:-$(uname -n)}"
+MARKER="_CHECKED-OUT.txt"
+DBXLOG="99-system/_dbx-checkout-log.txt"
+RC=(--tpslimit 8 --retries 5 --transfers 8 --checkers 16)
+# Editor caches never travel: they are the junk the 2026 cleanup spent weeks staging out of 2-dev.
+CACHE_EXCL=(--exclude 'Saved/**' --exclude 'Intermediate/**' --exclude 'DerivedDataCache/**' --exclude 'Binaries/**'
+  --exclude '.vs/**' --exclude '.idea/**' --exclude 'Library/**' --exclude 'Temp/**' --exclude 'Logs/**' --exclude 'obj/**'
+  --exclude '*.blend1' --exclude '*.blend@' --exclude '*.psd~' --exclude '.DS_Store' --exclude 'Thumbs.db' --exclude 'desktop.ini' --exclude '~$*'
+  --exclude "$MARKER")
+die() { echo "dbx-checkout: $*" >&2; exit 1; }
+now() { date -Is; }
+log() { echo "$(now) | $*" | tee -a "$STATE/log.txt"; }
+dbxlog() {  # append one line to the shared log in Dropbox (read-modify-write; it is small)
+  { rclone cat "$REMOTE:$DBXLOG" --tpslimit 4 2>/dev/null || true; echo "$(now) | $HOSTN | $*"; } | rclone rcat "$REMOTE:$DBXLOG" --tpslimit 4
+}
+load() {  # $1 = name or local dir
+  local n; n="$(basename "${1%/}")"; [ -f "$STATE/$n.env" ] || die "no checkout named '$n' (see: dbx-checkout status)"
+  # shellcheck disable=SC1090
+  source "$STATE/$n.env"; NAME="$n"
+}
+marker_text() { printf 'checked out by %s@%s\non %s\nto %s\n\nThis folder is being worked on locally. Edits made here in Dropbox meanwhile will be\noverwritten or skipped when it is checked back in. Run "dbx-checkout status" on %s.\n' "$USER" "$HOSTN" "$(now)" "$1" "$HOSTN"; }
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+out)
+  [ $# -ge 1 ] || die "usage: dbx-checkout out <dropbox path> [--to DIR] [--force]"
+  path="${1#/}"; path="${path%/}"; shift; to=""; force=0
+  while [ $# -gt 0 ]; do case "$1" in --to) to="$2"; shift 2;; --force) force=1; shift;; *) die "unknown option $1";; esac; done
+  name="$(basename "$path")"; local_dir="${to:-$ROOT_LOCAL/$name}"
+  [ -f "$STATE/$name.env" ] && die "'$name' is already checked out here (see status)"
+  rclone lsd "$REMOTE:$path" --tpslimit 4 >/dev/null 2>&1 || rclone lsf "$REMOTE:$(dirname "$path")" --tpslimit 4 --dirs-only | grep -qx "$name/" || die "no folder '$path' in Dropbox"
+  if rclone lsf "$REMOTE:$path/$MARKER" --tpslimit 4 2>/dev/null | grep -q .; then
+    echo "--- $path is already checked out:"; rclone cat "$REMOTE:$path/$MARKER" --tpslimit 4; echo "---"
+    [ "$force" = 1 ] || die "refusing (use --force to take it over)"
+  fi
+  [ -e "$local_dir" ] && [ -n "$(ls -A "$local_dir")" ] && die "$local_dir exists and is not empty"
+  mkdir -p "$local_dir"
+  echo "downloading $REMOTE:$path -> $local_dir"
+  rclone copy "$REMOTE:$path" "$local_dir" "${RC[@]}" --exclude "$MARKER" --stats 30s --stats-one-line -P
+  echo "verifying by hash..."
+  rclone check "$REMOTE:$path" "$local_dir" --one-way --tpslimit 8 --exclude "$MARKER" -q || die "download did not verify; local copy kept at $local_dir, nothing locked"
+  marker_text "$local_dir" | rclone rcat "$REMOTE:$path/$MARKER" --tpslimit 4
+  rclone lsjson -R --files-only --hash --hash-type dropbox --fast-list --tpslimit 8 "$REMOTE:$path" > "$STATE/$name.checkout-listing.json"
+  printf 'REMOTE_PATH=%q\nLOCAL_DIR=%q\nCHECKED_OUT_AT=%q\nHOST=%q\n' "$path" "$local_dir" "$(now)" "$HOSTN" > "$STATE/$name.env"
+  n=$(find "$local_dir" -type f | wc -l); sz=$(du -sh "$local_dir" | cut -f1)
+  log "OUT  $path -> $local_dir ($n files, $sz)"; dbxlog "OUT  $path -> $HOSTN:$local_dir ($n files, $sz)"
+  echo "checked out. work in $local_dir; when done: dbx-checkout in $name"
+  ;;
+diff|in)
+  [ $# -ge 1 ] || die "usage: dbx-checkout $cmd <name> [--sync] [--keep-caches] [-y]"
+  load "$1"; shift; sync=0; yes=0; excl=("${CACHE_EXCL[@]}")
+  while [ $# -gt 0 ]; do case "$1" in --sync) sync=1;; --keep-caches) excl=(--exclude "$MARKER");; -y) yes=1;; *) die "unknown option $1";; esac; shift; done
+  [ -d "$LOCAL_DIR" ] || die "$LOCAL_DIR is gone; use: dbx-checkout release $NAME"
+  tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+  rclone check "$LOCAL_DIR" "$REMOTE:$REMOTE_PATH" --one-way --tpslimit 8 "${excl[@]}" --missing-on-dst "$tmp/new" --differ "$tmp/changed" --error "$tmp/err" -q 2>/dev/null || true
+  rclone check "$REMOTE:$REMOTE_PATH" "$LOCAL_DIR" --one-way --tpslimit 8 "${excl[@]}" --missing-on-dst "$tmp/deleted" -q 2>/dev/null || true
+  for f in new changed deleted err; do [ -f "$tmp/$f" ] || : > "$tmp/$f"; done
+  nn=$(wc -l < "$tmp/new"); nc=$(wc -l < "$tmp/changed"); nd=$(wc -l < "$tmp/deleted")
+  echo "$REMOTE_PATH  (checked out $CHECKED_OUT_AT)"
+  echo "  new locally:      $nn"; head -5 "$tmp/new" | sed 's/^/      /'; [ "$nn" -gt 5 ] && echo "      ..."
+  echo "  changed locally:  $nc"; head -5 "$tmp/changed" | sed 's/^/      /'; [ "$nc" -gt 5 ] && echo "      ..."
+  delnote='left in Dropbox; use --sync to stage them'; [ $sync = 1 ] && delnote='WILL be moved to _delete-review (--sync)'
+  echo "  deleted locally:  $nd  ($delnote)"; head -5 "$tmp/deleted" | sed 's/^/      /'; [ "$nd" -gt 5 ] && echo "      ..."
+  [ -s "$tmp/err" ] && { echo "  errors:"; head -5 "$tmp/err" | sed 's/^/      /'; }
+  [ "$cmd" = diff ] && exit 0
+  if [ $yes = 0 ]; then read -r -p "check in? [y/N] " a; [ "$a" = y ] || [ "$a" = Y ] || die "aborted, nothing uploaded"; fi
+  stamp="$(date +%Y-%m-%d-%H%M)"
+  if [ $sync = 1 ]; then
+    bdir="_delete-review/dbx-checkout/$NAME-$stamp"
+    rclone sync "$LOCAL_DIR" "$REMOTE:$REMOTE_PATH" "${RC[@]}" "${excl[@]}" --backup-dir "$REMOTE:$bdir" --stats 30s --stats-one-line -P
+    if [ "$nd" -gt 0 ] || [ "$nc" -gt 0 ]; then
+      printf 'Files removed or overwritten in %s by dbx-checkout in --sync on %s from %s:%s.\nOne line per file follows; the previous versions of overwritten files are also in Dropbox version history.\n\ndeleted locally:\n%s\n\noverwritten (previous version here):\n%s\n' \
+        "$REMOTE_PATH" "$(now)" "$HOSTN" "$LOCAL_DIR" "$(cat "$tmp/deleted")" "$(cat "$tmp/changed")" | rclone rcat "$REMOTE:$bdir/_what-and-why.txt" --tpslimit 4
+    fi
+  else
+    rclone copy "$LOCAL_DIR" "$REMOTE:$REMOTE_PATH" "${RC[@]}" "${excl[@]}" --stats 30s --stats-one-line -P
+  fi
+  echo "verifying by hash..."
+  rclone check "$LOCAL_DIR" "$REMOTE:$REMOTE_PATH" --one-way --tpslimit 8 "${excl[@]}" -q || die "upload did not verify: lock kept, local copy kept. Re-run: dbx-checkout in $NAME"
+  rclone deletefile "$REMOTE:$REMOTE_PATH/$MARKER" --tpslimit 4 2>/dev/null || true
+  extra=""; [ $sync = 1 ] && extra=", sync, deletions in $bdir"
+  msg="IN   $REMOTE_PATH <- $LOCAL_DIR (new $nn, changed $nc, deleted $nd$extra)"
+  log "$msg"; dbxlog "$msg"; rm -f "$STATE/$NAME.env"
+  echo "checked in. local copy left at $LOCAL_DIR (delete it when you like)"
+  ;;
+release)
+  [ $# -ge 1 ] || die "usage: dbx-checkout release <name> [--rm]"
+  load "$1"; shift; rm=0; [ "${1:-}" = --rm ] && rm=1
+  rclone deletefile "$REMOTE:$REMOTE_PATH/$MARKER" --tpslimit 4 2>/dev/null || true
+  kept=kept; [ $rm = 1 ] && kept=removed
+  log "REL  $REMOTE_PATH (lock dropped, nothing uploaded; local $LOCAL_DIR $kept)"; dbxlog "REL  $REMOTE_PATH (nothing uploaded)"
+  rm -f "$STATE/$NAME.env"; [ $rm = 1 ] && rm -rf "$LOCAL_DIR"; echo "released"
+  ;;
+status)
+  echo "checked out on this machine:"
+  found=0; for f in "$STATE"/*.env; do [ -f "$f" ] || continue; found=1; ( source "$f"; echo "  $(basename "${f%.env}")  $REMOTE_PATH -> $LOCAL_DIR  since $CHECKED_OUT_AT" ); done
+  [ $found = 0 ] && echo "  (none)"
+  echo "lock markers in Dropbox 2-dev (any machine):"
+  # one Dropbox search call instead of a folder-by-folder walk of 2-dev (see CLAUDE.md on listings)
+  tok="$(python3 -c 'import json,configparser,subprocess;c=configparser.ConfigParser();c.read(subprocess.check_output(["rclone","config","file"]).decode().split("\n")[-2].strip());print(json.loads(c["dropbox"]["token"])["access_token"])')"
+  curl -s -X POST https://api.dropboxapi.com/2/files/search_v2 -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' \
+    -d "{\"query\":\"$MARKER\",\"options\":{\"path\":\"/2-dev\",\"filename_only\":true,\"max_results\":100}}" \
+    | python3 -c 'import json,sys;r=json.load(sys.stdin);m=[x["metadata"]["metadata"]["path_display"] for x in r.get("matches",[]) if x["metadata"]["metadata"]["name"]=="'"$MARKER"'"];print("\n".join("  "+p.rsplit("/",1)[0].lstrip("/") for p in m) or "  (none)")' 
+  ;;
+*) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 1;;
+esac
