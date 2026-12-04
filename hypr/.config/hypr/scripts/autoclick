@@ -1,0 +1,139 @@
+#!/usr/bin/python3
+"""autoclick — toggle an auto clicker at the current pointer position.
+
+Run it once to start clicking, run it again to stop. Clicks come from a
+virtual mouse created through /dev/uinput (python-evdev), so they reach
+native Wayland, XWayland and Proton windows alike, fullscreen or not.
+
+Usage:
+  autoclick                 toggle, left button, every 5 ms (200 clicks/s)
+  autoclick -i 500          every 500 ms
+  autoclick -b right        right button (left | right | middle)
+  autoclick -d 3            wait 3 s before the first click
+  autoclick -n 100          stop by itself after 100 clicks
+  autoclick stop            stop only, never start
+
+Keybind: SUPER+SHIFT+A (hyprland.lua).
+
+Needs rw on /dev/uinput. Here that comes from the uaccess ACL that Steam's
+udev rules put on it; without Steam, add a udev rule or the `input` group.
+"""
+
+import argparse
+import os
+import signal
+import subprocess
+import sys
+import time
+
+PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "autoclick.pid")
+
+
+def notify(text):
+    subprocess.run(
+        ["notify-send", "-a", "autoclick", "-t", "1500",
+         "-h", "string:x-canonical-private-synchronous:autoclick",
+         "Auto clicker", text],
+        check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+
+def running_pid():
+    """PID of a live autoclick, or None. Guards against a recycled PID."""
+    try:
+        pid = int(open(PIDFILE).read().strip())
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            if b"autoclick" in f.read():
+                return pid
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def main():
+    p = argparse.ArgumentParser(description="Toggle an auto clicker.")
+    p.add_argument("action", nargs="?", choices=["toggle", "stop"], default="toggle")
+    p.add_argument("-i", "--interval", type=float, default=5, help="ms between clicks (default 5)")
+    p.add_argument("-b", "--button", choices=["left", "right", "middle"], default="left")
+    p.add_argument("-d", "--delay", type=float, default=0, help="seconds before the first click")
+    p.add_argument("-n", "--count", type=int, default=0, help="stop after N clicks (0 = until toggled)")
+    args = p.parse_args()
+
+    pid = running_pid()
+    if pid:
+        os.kill(pid, signal.SIGTERM)
+        return 0
+    if args.action == "stop":
+        return 0
+
+    # Claim the pidfile BEFORE the slow part, so a second key press during
+    # startup stops this instance instead of starting a second clicker.
+    with open(PIDFILE, "w") as f:
+        f.write(str(os.getpid()))
+
+    stop = False
+
+    def on_signal(*_):
+        nonlocal stop
+        stop = True
+
+    signal.signal(signal.SIGTERM, on_signal)
+    signal.signal(signal.SIGINT, on_signal)
+
+    from evdev import UInput, ecodes as e
+
+    class Mouse(UInput):
+        # Stock UInput() spends 2 s looking for its own /dev/input/eventN,
+        # which we cannot read (not in `input`) and do not need.
+        def _find_device(self, *_a, **_k):
+            return None
+
+    button = {"left": e.BTN_LEFT, "right": e.BTN_RIGHT, "middle": e.BTN_MIDDLE}[args.button]
+    try:
+        # REL axes make libinput classify the device as a pointer.
+        ui = Mouse(
+            {e.EV_KEY: [e.BTN_LEFT, e.BTN_RIGHT, e.BTN_MIDDLE], e.EV_REL: [e.REL_X, e.REL_Y]},
+            name="autoclick virtual mouse",
+        )
+    except OSError as err:
+        os.unlink(PIDFILE)
+        notify(f"cannot open /dev/uinput: {err}")
+        print(f"autoclick: cannot open /dev/uinput: {err}", file=sys.stderr)
+        return 1
+
+    interval = max(args.interval, 2) / 1000
+    hold = min(0.01, interval / 2)
+    clicks = 0
+    notify(f"ON: {args.button}, every {args.interval:g} ms")
+
+    try:
+        # The compositor needs a moment to pick up the new device.
+        end = time.monotonic() + max(args.delay, 0.3)
+        while not stop and time.monotonic() < end:
+            time.sleep(0.05)
+
+        nxt = time.monotonic()
+        while not stop and (args.count == 0 or clicks < args.count):
+            ui.write(e.EV_KEY, button, 1)
+            ui.syn()
+            time.sleep(hold)
+            ui.write(e.EV_KEY, button, 0)
+            ui.syn()
+            clicks += 1
+            nxt += interval
+            while not stop and (left := nxt - time.monotonic()) > 0:
+                time.sleep(min(left, 0.05))
+    finally:
+        ui.write(e.EV_KEY, button, 0)  # never leave the button held
+        ui.syn()
+        ui.close()
+        try:
+            os.unlink(PIDFILE)
+        except OSError:
+            pass
+        notify(f"OFF: {clicks} clicks")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

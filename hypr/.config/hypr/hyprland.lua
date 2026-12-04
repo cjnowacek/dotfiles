@@ -301,6 +301,10 @@ hl.bind(mainMod .. " + SHIFT + P", hl.dsp.exec_cmd(SCRIPTS .. "/power-menu.sh"))
 -- every piece. Works with the game fullscreen or hung; Steam itself survives.
 hl.bind(mainMod .. " + SHIFT + Q", hl.dsp.exec_cmd(SCRIPTS .. "/steam-kill.sh"))
 
+-- Auto clicker: toggle left clicks at the pointer (200/s) through a uinput
+-- virtual mouse. Same key stops it. Options: scripts/autoclick --help.
+hl.bind(mainMod .. " + SHIFT + A", hl.dsp.exec_cmd(SCRIPTS .. "/autoclick"))
+
 
 --------------------------------
 ---- WINDOWS AND WORKSPACES ----
