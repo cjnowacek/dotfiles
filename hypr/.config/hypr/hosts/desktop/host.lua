@@ -34,6 +34,10 @@ hl.env("STEAM_FORCE_DESKTOPUI_SCALING", tostring(SCALE))
 -- link training, then reloads. Details in the script header.
 hl.bind(ctx.mainMod .. " + SHIFT + M", hl.dsp.exec_cmd(ctx.scripts .. "/dp-relink.sh"))
 
+-- Proton VPN: wg-quick tunnel on /etc/wireguard/proton.conf, toggled without
+-- a password through the sudoers rule named in the script header.
+hl.bind(ctx.mainMod .. " + SHIFT + V", hl.dsp.exec_cmd(ctx.scripts .. "/vpn-toggle.sh"))
+
 -- Webcam picture-in-picture: mpv on the camera instead of leaving OBS open as
 -- a viewfinder. SUPER+SHIFT+C toggles it. mpv's own --ontop/--geometry do
 -- nothing on Wayland, so placement lives here: floating, pinned (follows every

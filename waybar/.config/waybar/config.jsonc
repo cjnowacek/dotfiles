@@ -110,6 +110,16 @@
         "on-click-right": "systemctl --user restart rclone-dropbox.service"
     },
 
+    // Proton VPN (wg-quick tunnel "proton"). signal 8 = vpn-toggle.sh asking
+    // for an immediate refresh after the keybind or a click.
+    "custom/vpn": {
+        "exec": "~/.config/waybar/scripts/vpn-status.sh",
+        "return-type": "json",
+        "interval": 5,
+        "signal": 8,
+        "on-click": "~/.config/hypr/scripts/vpn-toggle.sh"
+    },
+
     "custom/vm": {
         "exec": "~/.config/waybar/scripts/vm-status.sh rocky-maya",
         "return-type": "json",

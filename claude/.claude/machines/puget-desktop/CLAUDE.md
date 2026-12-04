@@ -147,3 +147,24 @@ client ignores it.
   libraryfolders.vdf. Deleting from `/mnt/sao` leaves `.fuse_hidden*` files
   behind if anything had them open; they vanish on the next remount.
 - Game-specific history (Galactic Racer): Claude memory `galactic-racer-steam`.
+
+## Proton VPN: wg-quick tunnel `proton`, not the official app
+
+Set up 2026-12-04. The official Proton app (GTK and CLI) only works through
+NetworkManager; this machine runs systemd-networkd + iwd, so the VPN is a
+plain WireGuard config from account.protonvpn.com at
+`/etc/wireguard/proton.conf` (root, 600; one server per config, currently
+US-FREE#71). Not enabled at boot.
+
+- Toggle: `vpn-toggle` / SUPER+SHIFT+V / click the waybar `custom/vpn` module
+  (`~/.config/hypr/scripts/vpn-toggle.sh`, `waybar/scripts/vpn-status.sh`).
+  Needs `/etc/sudoers.d/vpn-toggle` (NOPASSWD for exactly
+  `wg-quick up proton` and `wg-quick down proton`); without it the script
+  notifies "No sudoers rule".
+- "Internet is dead with the VPN on" = expired key: the interface comes up
+  and takes the default route without a handshake. vpn-toggle takes the
+  tunnel down again after 8 s without received bytes; the bar shows orange.
+  Fix: download a fresh config, `sudo install -Dm600 <file> /etc/wireguard/proton.conf`.
+- While up: all IPv4 goes through the tunnel (the Rocky VM's NAT too), IPv6
+  is blackholed, the LAN stays direct. DNS goes to 10.2.0.1 through
+  systemd-resolved (`~.` on the link).

@@ -55,6 +55,7 @@ tooltip label {
 #battery,
 #custom-dropbox,
 #custom-vm,
+#custom-vpn,
 #tray {
     padding: 0 12px;
     border-radius: 4px;
@@ -66,8 +67,23 @@ tooltip label {
 #cpu:hover,
 #memory:hover,
 #custom-dropbox:hover,
+#custom-vpn:hover,
 #custom-vm:hover {
     background: rgba(102, 160, 200, 0.12);
+}
+
+/* VPN: green when the tunnel carries traffic, dim when off, orange when the
+   interface is up without a handshake. */
+#custom-vpn.connected {
+    color: #a0af54;
+}
+
+#custom-vpn.disconnected {
+    color: #878580;
+}
+
+#custom-vpn.stalled {
+    color: #da702c;
 }
 
 #custom-dropbox {
