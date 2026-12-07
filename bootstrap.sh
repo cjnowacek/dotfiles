@@ -369,6 +369,44 @@ install_neovim() {
   log "Neovim installed: $(nvim --version | head -n1)"
 }
 
+# nvim-treesitter (main branch) compiles every parser with the tree-sitter CLI.
+# LazyVim fetches it through Mason when none is on PATH, but that prebuilt
+# binary needs glibc >= 2.35: on EL9 (glibc 2.34) it cannot start, so all
+# parser builds failed at every nvim start. Build it with cargo there instead;
+# a CLI on PATH stops LazyVim from asking Mason for one.
+install_tree_sitter_cli() {
+  log_step "Installing tree-sitter CLI"
+
+  local glibc
+  glibc="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}')"
+  if [[ -z "$glibc" || "$(printf '%s\n' 2.35 "$glibc" | sort -V | head -n1)" == "2.35" ]]; then
+    log "glibc ${glibc:-n/a}: Mason's tree-sitter-cli runs here, LazyVim installs it"
+    return 0
+  fi
+
+  # Mason's bin dir is ahead of PATH inside nvim, so its copy would shadow ours.
+  if [[ -e "$HOME/.local/share/nvim/mason/bin/tree-sitter" ]] &&
+    ! "$HOME/.local/share/nvim/mason/bin/tree-sitter" --version &>/dev/null; then
+    log "Removing Mason's tree-sitter-cli (cannot run on glibc $glibc)"
+    rm -f "$HOME/.local/share/nvim/mason/bin/tree-sitter"
+    rm -rf "$HOME/.local/share/nvim/mason/packages/tree-sitter-cli"
+  fi
+
+  if tree-sitter --version &>/dev/null; then
+    log "tree-sitter CLI already installed: $(tree-sitter --version)"
+    return 0
+  fi
+  if ! command -v cargo &>/dev/null; then
+    log "cargo not found, tree-sitter CLI not built (nvim will report parser build errors)"
+    return 0
+  fi
+  if cargo install --locked tree-sitter-cli; then
+    log "tree-sitter CLI built: $(tree-sitter --version 2>/dev/null)"
+  else
+    log "tree-sitter CLI build failed (nvim will report parser build errors)"
+  fi
+}
+
 # Setup shell configurations
 setup_shell() {
   log_step "Setting up shell configurations"
@@ -1243,6 +1281,16 @@ doctor() {
     log "All present"
   fi
 
+  # A tree-sitter CLI that cannot start (Mason's on glibc < 2.35) makes nvim
+  # fail every parser build at startup.
+  local ts
+  for ts in "$(command -v tree-sitter 2>/dev/null)" "$HOME/.local/share/nvim/mason/bin/tree-sitter"; do
+    if [[ -n "$ts" && -e "$ts" ]] && ! "$ts" --version &>/dev/null; then
+      log "BROKEN tree-sitter CLI: $ts (run ./bootstrap.sh to rebuild it with cargo)"
+      ok=false
+    fi
+  done
+
   if command -v fc-list &>/dev/null && ! fc-list 2>/dev/null | grep -i "jetbrainsmono nerd" >/dev/null; then
     log "MISSING FONT: JetBrainsMono Nerd Font (waybar/hyprlock icons will be tofu)"
     ok=false
@@ -1353,6 +1401,7 @@ main() {
   install_zk
   install_claude_code
   install_neovim
+  install_tree_sitter_cli
   install_oh_my_zsh
   create_directories
   setup_shell

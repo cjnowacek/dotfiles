@@ -316,6 +316,16 @@ old Mesa), and Maya targets GNOME anyway, so the VM keeps GNOME and gets
   reason. `gnome/apply.sh` binds Super+Alt+E to `kitty -e yazi` once yazi exists
   (and Super+E too, until Dolphin is installed: `sudo dnf install dolphin`
   from EPEL, then rerun `gnome/apply.sh`).
+- **tree-sitter CLI on EL9:** nvim-treesitter's `main` branch compiles every
+  parser with the `tree-sitter` CLI, and LazyVim gets it from Mason when none
+  is on PATH. Mason's prebuilt binary needs glibc >= 2.35 (EL9 has 2.34), so
+  it could not start and nvim printed 24 parser build errors at each launch
+  (2026-12-07). `install_tree_sitter_cli` (bootstrap.sh) builds it with
+  `cargo install --locked tree-sitter-cli` on glibc < 2.35 and deletes
+  Mason's copy, which would shadow it (Mason's bin dir leads PATH inside
+  nvim). Never `:MasonInstall tree-sitter-cli` there; `doctor` flags a CLI
+  that cannot run. Other Mason packages run fine on EL9, so only this one
+  is built from source.
 - `install_nerd_font` (bootstrap.sh) downloads the Nerd Font release into
   `~/.local/share/fonts` when no package provided it (EPEL has none).
 - `setup_flatpak` (bootstrap.sh) installs the apps in `FLATPAK_APPS` per
