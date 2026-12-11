@@ -90,6 +90,16 @@ tooltip label {
     color: #66a0c8;
 }
 
+/* Files written into ~/Dropbox that are not on Dropbox yet: orange while they
+   wait out the write-back delay, green while they upload. */
+#custom-dropbox.waiting {
+    color: #da702c;
+}
+
+#custom-dropbox.uploading {
+    color: #a0af54;
+}
+
 #custom-dropbox.unmounted {
     color: #e8705f;
 }

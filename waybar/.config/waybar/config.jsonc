@@ -103,10 +103,14 @@
     },
 
     "custom/dropbox": {
-        "exec": "~/.config/waybar/scripts/dropbox-status.sh",
+        // Shows the mount's upload queue: "N waiting" while files sit out the
+        // 10-minute write-back, "up X/N P%" while they upload. Left-click: live
+        // view; middle-click: upload the queue now; right-click: restart the mount.
+        "exec": "~/.config/waybar/scripts/dropbox-status.py",
         "return-type": "json",
-        "interval": 10,
-        "on-click": "kitty -e yazi ~/Dropbox",
+        "interval": 3,
+        "on-click": "kitty --class dropbox-progress --title 'Dropbox uploads' -o initial_window_width=110c -o initial_window_height=18c -e ~/.config/waybar/scripts/dropbox-status.py --watch",
+        "on-click-middle": "~/.local/bin/dropbox-flush",
         "on-click-right": "systemctl --user restart rclone-dropbox.service"
     },
 
