@@ -464,7 +464,7 @@ setup_hyprland() {
   done
 
   # Scripts that are also useful from a terminal (and from a black screen).
-  for f in dp-relink steam-kill; do
+  for f in dp-relink steam-kill away-mode dropbox-flush; do
     create_symlink "$HOME/.config/hypr/scripts/$f.sh" "$HOME/.local/bin/$f"
   done
   log "Hyprland configuration linked (host role: $HOST_ROLE)"
@@ -1089,17 +1089,58 @@ setup_rclone_dropbox() {
   local rclone_bin
   rclone_bin=$(command -v rclone)
   mkdir -p "$HOME/.config/systemd/user"
+  # fusermount3 on Arch, plain fusermount on older hosts (Rocky 9).
+  local fusermount_bin
+  fusermount_bin=$(command -v fusermount3 || command -v fusermount || echo /usr/bin/fusermount3)
+  # The unit the desktop runs (copied from it 2026-12-11); its comments carry the reasons
+  # for each flag. Unquoted heredoc: keep backticks and bare dollars out of it.
   cat > "$HOME/.config/systemd/user/rclone-dropbox.service" << EOF
 [Unit]
-Description=rclone Dropbox mount (on-demand VFS)
+Description=rclone Dropbox VFS mount (on-demand, full directory tree visible)
 After=network-online.target
+Wants=network-online.target
+# Must live in [Unit] -- systemd ignores this key in [Service] and silently applies the
+# default rate limit, which lets Restart=on-failure give up on the mount for good.
+StartLimitIntervalSec=0
 
 [Service]
 Type=notify
-ExecStart=$rclone_bin mount dropbox: %h/Dropbox --vfs-cache-mode writes
-ExecStop=/usr/bin/fusermount -u %h/Dropbox
+# Clear any stale/broken FUSE endpoint left by a previous unclean exit, then ensure the dir exists.
+# Leading '-' = ignore failure so a missing/clean mountpoint never blocks startup.
+ExecStartPre=-$fusermount_bin -uz %h/Dropbox
+ExecStartPre=-/usr/bin/mkdir -p %h/Dropbox
+ExecStart=$rclone_bin mount dropbox: %h/Dropbox \\
+    --vfs-cache-mode full \\
+    --vfs-cache-max-size 10G \\
+    --vfs-cache-max-age 168h \\
+    --dir-cache-time 24h \\
+    --poll-interval 15s \\
+    --umask 022 \\
+    --cache-dir %h/.cache/rclone \\
+    # Wait until a written file has been left alone for 10 minutes before uploading it (default 5s).
+    # A big file saved repeatedly (a .blend) otherwise starts uploading at once, and the next save's
+    # renames then block until rclone has cancelled that upload: 25-105 s freezes in Blender,
+    # measured 2026-09-21. The file sits safely in the local cache meanwhile, and rclone uploads
+    # anything still pending the next time it starts.
+    --vfs-write-back 10m \\
+    # Control socket (user-only, no TCP port) so the upload queue can be read and pushed by hand:
+    # 'dropbox-flush' lists what is waiting and uploads it now instead of after the 10 minutes.
+    # Added 2026-12-11 after a folder was moved on dropbox.com while its files were still queued.
+    # --rc-no-auth: the socket sits in the user-only runtime dir, so reaching it already means
+    # being this user; without the flag rclone refuses the queue-push call.
+    --rc --rc-addr unix://%t/rclone-dropbox.sock --rc-no-auth \\
+    # A stalled Dropbox API call blocks every reader of that dir in uninterruptible D state,
+    # freezing any file manager that touches it. Stock defaults (5m idle x 10 retries) are far
+    # too long to survive that; fail fast instead so a stall surfaces as an error, not a hang.
+    --timeout 30s \\
+    --contimeout 10s \\
+    --low-level-retries 2 \\
+    --retries 2 \\
+    --log-level INFO
+# Lazy unmount (-z) so an open file manager / shell inside the dir can't wedge the stop.
+ExecStop=-$fusermount_bin -uz %h/Dropbox
 Restart=on-failure
-RestartSec=10
+RestartSec=5
 
 [Install]
 WantedBy=default.target
