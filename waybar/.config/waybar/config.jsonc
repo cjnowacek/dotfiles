@@ -114,6 +114,23 @@
         "on-click-right": "systemctl --user restart rclone-dropbox.service"
     },
 
+    // Bluetooth (bluez). Hidden on a machine without a controller. Click drops
+    // down the device menu (scripts/bt-menu.sh); right-click opens bluetoothctl.
+    "bluetooth": {
+        "format": "\uf294",
+        "format-off": "\uf294  off",
+        "format-disabled": "\uf294  off",
+        "format-no-controller": "",
+        "format-connected": "\uf294  {device_alias}",
+        "format-connected-battery": "\uf294  {device_alias} {device_battery_percentage}%",
+        "tooltip-format": "{controller_alias}  {status}",
+        "tooltip-format-connected": "{controller_alias}\n{device_enumerate}",
+        "tooltip-format-enumerate-connected": "{device_alias}  {device_address}",
+        "tooltip-format-enumerate-connected-battery": "{device_alias}  {device_battery_percentage}%  {device_address}",
+        "on-click": "~/.config/waybar/scripts/bt-menu.sh",
+        "on-click-right": "kitty -e bluetoothctl"
+    },
+
     // Proton VPN (wg-quick tunnel "proton"). signal 8 = vpn-toggle.sh asking
     // for an immediate refresh after the keybind or a click.
     "custom/vpn": {

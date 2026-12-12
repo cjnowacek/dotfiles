@@ -56,6 +56,7 @@ tooltip label {
 #custom-dropbox,
 #custom-vm,
 #custom-vpn,
+#bluetooth,
 #tray {
     padding: 0 12px;
     border-radius: 4px;
@@ -64,6 +65,7 @@ tooltip label {
 
 /* hover feedback on the clickable modules */
 #pulseaudio:hover,
+#bluetooth:hover,
 #cpu:hover,
 #memory:hover,
 #custom-dropbox:hover,
@@ -84,6 +86,15 @@ tooltip label {
 
 #custom-vpn.stalled {
     color: #da702c;
+}
+
+/* Bluetooth: dim while idle or off, blue with a device connected. */
+#bluetooth {
+    color: #878580;
+}
+
+#bluetooth.connected {
+    color: #66a0c8;
 }
 
 #custom-dropbox {
