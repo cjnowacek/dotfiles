@@ -47,7 +47,7 @@
       "folder": {
         "enabled": true,
         "folders": [
-          "2-dev/games/titans-and-traitors/meetings"
+          "2-projects/games/titans-and-traitors/meetings"
         ],
         "chooseWhenCreatingNote": false,
         "createInSameFolderAsActiveFile": false,
@@ -80,7 +80,7 @@
       "folder": {
         "enabled": true,
         "folders": [
-          "2-dev/kubecraft"
+          "2-projects/kubecraft"
         ],
         "chooseWhenCreatingNote": false,
         "createInSameFolderAsActiveFile": false,
